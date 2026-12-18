@@ -43,7 +43,102 @@ SEVERITIES = ["low", "medium", "high"]
 #     Commits the model to a severity bucket.
 #
 # Later tools (request_clarification, route_to_adjuster, escalate_to_human) extend this list.
-TOOL_SCHEMAS: list[dict[str, Any]] = []
+TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "name": "lookup_policy",
+        "description": (
+            "Look up an insurance policy by its policy ID. "
+            "Use this tool to retrieve policy information "
+            "before evaluating a claim."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "policy_id": {
+                    "type": "string",
+                    "description": "The insurance policy identifier."
+                }
+            },
+            "required": ["policy_id"]
+        }
+    },
+    {
+        "name": "record_claim_fact",
+        "description": (
+            "Record a verified fact about an insurance claim. "
+            "Use this tool to save incident details, locations, "
+            "dates, and other relevant claim information."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string",
+                    "description": "The name of the claim field."
+                },
+                "value": {
+                    "type": "string",
+                    "description": "The value to record."
+                }
+            },
+            "required": ["field", "value"]
+        }
+    },
+    {
+        "name": "classify_claim",
+        "description": (
+            "Classify an insurance claim based on the "
+            "available evidence. Use this tool when enough "
+            "information is available to determine the claim type."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "claim_type": {
+                    "type": "string",
+                    "enum": CLAIM_TYPES
+                },
+                "confidence": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                },
+                "rationale": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "claim_type",
+                "confidence",
+                "rationale"
+            ]
+        }
+    },
+    {
+        "name": "assess_severity",
+        "description": (
+            "Assess the severity of an insurance claim. "
+            "Use this tool to categorize the claim as low, "
+            "medium, or high based on the available information."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "severity": {
+                    "type": "string",
+                    "enum": SEVERITIES
+                },
+                "rationale": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "severity",
+                "rationale"
+            ]
+        }
+    }
+]
 
 # ----------------------------------------------------------------------------
 # Errors — Graceful Tool Failure shape
@@ -51,20 +146,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = []
 
 
 def _err(category: str, retryable: bool, message: str) -> str:
-    # TODO: Return a JSON string with these keys (the Graceful Tool Failure shape):
-    #   is_error: True
-    #   error_category: category   ("transient" or "permanent")
-    #   is_retryable: retryable
-    #   message: message
-    # The shape is what tool_result content carries when the model needs to read an error
-    # and adapt rather than crash the loop.
-    return '{"is_error": true, "message": "TODO: _err not implemented"}'
-
+    return json.dumps({
+        "is_error": True,
+        "error_category": category,
+        "is_retryable": retryable,
+        "message": message
+    })
 
 def _ok(payload: dict[str, Any]) -> str:
-    # TODO: Return json.dumps(payload). Tool results are always strings;
-    # the model parses them on the next turn.
-    return "{}"
+    return json.dumps(payload)
 
 
 # ----------------------------------------------------------------------------
@@ -73,31 +163,116 @@ def _ok(payload: dict[str, Any]) -> str:
 
 
 def _t_lookup_policy(session: ClaimSession, inp: dict[str, Any]) -> str:
-    # TODO: Read inp["policy_id"]; if not a string, return a permanent error.
-    # Look it up in session.policies; if missing, return a permanent error naming the id.
-    # Otherwise return the policy dict via _ok(...).
-    return _err("permanent", False, "TODO: _t_lookup_policy not implemented yet")
+    policy_id = inp.get("policy_id")
+
+    if not isinstance(policy_id, str):
+        return _err(
+            "permanent",
+            False,
+            "policy_id must be a string"
+        )
+
+    policy = session.policies.get(policy_id)
+
+    if policy is None:
+        return _err(
+            "permanent",
+            False,
+            f"Policy ID '{policy_id}' was not found"
+        )
+
+    return _ok(policy)
 
 
 def _t_record_claim_fact(session: ClaimSession, inp: dict[str, Any]) -> str:
-    # TODO: Validate inp["field"] and inp["value"] are both strings; store
-    # session.case_facts[field] = value; return _ok with {"recorded": True, "field": field,
-    # "case_facts_count": len(session.case_facts)}.
-    return _err("permanent", False, "TODO: _t_record_claim_fact not implemented yet")
+    field = inp.get("field")
+    value = inp.get("value")
+
+    if not isinstance(field, str) or not isinstance(value, str):
+        return _err(
+            "permanent",
+            False,
+            "field and value must both be strings"
+        )
+
+    session.case_facts[field] = value
+
+    return _ok({
+        "recorded": True,
+        "field": field,
+        "case_facts_count": len(session.case_facts)
+    })
 
 
 def _t_classify_claim(session: ClaimSession, inp: dict[str, Any]) -> str:
-    # TODO: Validate claim_type (in CLAIM_TYPES), confidence (number in [0,1]),
-    # rationale (string). Store session.classification = {claim_type, confidence, rationale}
-    # and return _ok with the recorded values plus {"recorded": True}.
-    return _err("permanent", False, "TODO: _t_classify_claim not implemented yet")
+     claim_type = inp.get("claim_type")
+     confidence = inp.get("confidence")
+     rationale = inp.get("rationale")
+
+     if claim_type not in CLAIM_TYPES:
+        return _err(
+            "permanent",
+            False,
+            "Invalid claim type"
+        )
+
+     if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not 0 <= confidence <= 1
+    ):
+        return _err(
+            "permanent",
+            False,
+            "confidence must be a number between 0 and 1"
+        )
+
+     if not isinstance(rationale, str):
+        return _err(
+            "permanent",
+            False,
+            "rationale must be a string"
+        )
+
+     session.classification = {
+        "claim_type": claim_type,
+        "confidence": confidence,
+        "rationale": rationale
+    }
+
+     return _ok({
+        "recorded": True,
+        **session.classification
+    })
 
 
 def _t_assess_severity(session: ClaimSession, inp: dict[str, Any]) -> str:
-    # TODO: Validate severity (in SEVERITIES) and rationale (string).
-    # Store session.severity = {severity, rationale} and return _ok with the recorded
-    # values plus {"recorded": True}.
-    return _err("permanent", False, "TODO: _t_assess_severity not implemented yet")
+     severity = inp.get("severity")
+     rationale = inp.get("rationale")
+
+     if severity not in SEVERITIES:
+        return _err(
+            "permanent",
+            False,
+            "Invalid severity level"
+        )
+
+     if not isinstance(rationale, str):
+        return _err(
+            "permanent",
+            False,
+            "rationale must be a string"
+        )
+
+     session.severity = {
+        "severity": severity,
+        "rationale": rationale
+    }
+
+     return _ok({
+        "recorded": True,
+        **session.severity
+    })
 
 
 def _t_request_clarification(session: ClaimSession, inp: dict[str, Any]) -> str:
