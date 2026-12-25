@@ -42,7 +42,14 @@ class Manifest:
         #   3. Encode `step.model_dump_json() + "\n"` as UTF-8 and write it.
         #   4. Flush and fsync the file descriptor *before* returning, so a
         #      crash one nanosecond after this call still leaves the line on disk.
-        raise NotImplementedError
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        payload = (step.model_dump_json() + "\n").encode("utf-8")
+
+        with open(self.path, "ab") as file:
+            file.write(payload)
+            file.flush()
+            os.fsync(file.fileno())
 
     @classmethod
     def load(cls, path: Path) -> ManifestState:
@@ -52,4 +59,18 @@ class Manifest:
         #   - Otherwise, parse each non-empty line as a Step (Step.model_validate_json).
         #   - `complete` is True iff there is at least one step AND the last
         #     step's name == "complete". (An empty manifest is *not* complete.)
-        raise NotImplementedError
+        if not path.exists():
+            return ManifestState(complete=False, steps=[])
+
+        steps = []
+
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                steps.append(Step.model_validate_json(line))
+
+        complete = bool(steps) and steps[-1].name == "complete"
+
+        return ManifestState(
+            complete=complete,
+            steps=steps
+        )
