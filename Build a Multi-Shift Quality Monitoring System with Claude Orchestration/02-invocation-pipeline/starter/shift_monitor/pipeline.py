@@ -34,18 +34,18 @@ class ShiftResult:
 def gather_new_defects(
     warm: WarmStore, since_ts: str, limit: int = 50
 ) -> list[dict[str, Any]]:
-    # TODO: Return WarmStore.defects_since(since_ts, limit=limit) — nothing more.
-    # This must be a pure pass-through to SQL. No Python-side filtering of
-    # severity, component, or time. The test scans this function's source with
-    # AST and rejects any `if` / `filter` / `[x for x in ... if ...]` you add.
-    raise NotImplementedError
+    return warm.defects_since(since_ts, limit=limit)
 
 
 def build_rich_prompt(
     role: str, hot_state: HotState, new_defects: Sequence[Mapping[str, Any]]
 ) -> str:
     # TODO: Build a rich invocation and return its rendered prompt string.
-    raise NotImplementedError
+    return rich(
+        role=role,
+        hot_state=hot_state,
+        new_defects=new_defects
+    ).prompt
 
 
 def _parse_hot_state_update(response_text: str) -> dict[str, Any] | None:
@@ -113,4 +113,69 @@ def run_shift(
     #      (hypothesis_id=f"shift-{shift_id}", evidence + conclusion derived
     #      from the response, ts=datetime.now(UTC)).
     #   9. Return ShiftResult(shift_id, new_defect_count, summary).
-    raise NotImplementedError
+    # Step 1: Load the previous HotState
+    hot_state = HotState.from_path(hot_state_path)
+
+    # Step 2: Retrieve new defects
+    new_defects = gather_new_defects(warm, since_ts)
+
+    # Step 3: Build the rich prompt
+    prompt = build_rich_prompt(role, hot_state, new_defects)
+
+    # Step 4: Call Claude exactly once
+    response = client.complete([
+        Message(role="user", content=prompt)
+    ])
+
+    response_text = response.content
+
+    # Step 5: Parse Claude's response
+    update = _parse_hot_state_update(response_text) or {}
+
+    summary = _short_summary_from_response(
+        response_text, shift_id
+    )
+
+    # Step 6: Build the updated HotState
+    updated_state = HotState(
+        recent_defect_hashes=_new_hashes(
+            new_defects,
+            hot_state.recent_defect_hashes
+        ),
+        current_shift_summary=update.get(
+            "current_shift_summary",
+            hot_state.current_shift_summary
+        ),
+        active_alerts=update.get(
+            "active_alerts",
+            hot_state.active_alerts
+        ),
+        threshold_statuses=update.get(
+            "threshold_statuses",
+            hot_state.threshold_statuses
+        ),
+    )
+
+    updated_state = _trim_to_budget(updated_state)
+
+    # Step 7: Save the updated HotState
+    updated_state.write_atomic(hot_state_path)
+
+    # Step 8: Record the shift findings
+    scratchpad = Scratchpad(scratchpad_path)
+
+    scratchpad.append(
+        ScratchpadEntry(
+            hypothesis_id=f"shift-{shift_id}",
+            evidence=response_text,
+            conclusion=summary,
+            ts=datetime.now(UTC)
+        )
+    )
+
+    # Step 9: Return the shift result
+    return ShiftResult(
+        shift_id=shift_id,
+        new_defect_count=len(new_defects),
+        summary=summary
+    )

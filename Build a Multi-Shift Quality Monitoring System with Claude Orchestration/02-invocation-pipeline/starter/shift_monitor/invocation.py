@@ -25,7 +25,7 @@ class Invocation:
 def thin(prompt: str) -> Invocation:
     # TODO: Return an Invocation with shape="thin" and the prompt unchanged.
     # The thin shape is for one-shot calls that don't need any project state.
-    raise NotImplementedError
+    return Invocation(shape="thin", prompt=prompt)
 
 
 def rich(
@@ -40,7 +40,35 @@ def rich(
     #   - A trailing instruction asking for: Summary, Findings, Recommended
     #     actions, and an Updated hot state proposal as a JSON block.
     # Return an Invocation with shape="rich" and the rendered prompt.
-    raise NotImplementedError
+    lines = [
+        f"You are the on-call {role} for Northridge Plant 3.",
+        "",
+        "## Current hot state",
+        f"recent_defect_hashes: {hot_state.recent_defect_hashes}",
+        f"current_shift_summary: {hot_state.current_shift_summary}",
+        f"active_alerts: {hot_state.active_alerts}",
+        f"threshold_statuses: {hot_state.threshold_statuses}",
+        "",
+        "## New defects since last shift",
+    ]
+
+    for defect in new_defects:
+        lines.append(
+            f"- {defect['id']} / {defect['ts']} / "
+            f"{defect['shift']} / {defect['component']} / "
+            f"{defect['severity']} / {defect['description']}"
+        )
+
+    lines.extend([
+        "",
+        "Provide the following sections:",
+        "1. Summary",
+        "2. Findings",
+        "3. Recommended actions",
+        "4. Updated hot state proposal as a JSON block",
+    ])
+
+    return Invocation(shape="rich", prompt="\n".join(lines))
 
 
 def resumed(
@@ -58,4 +86,39 @@ def resumed(
     #     (id / ts / component / severity / description), or "- (none)" if empty.
     # Close with the latest_message under "## Latest instruction".
     # Return an Invocation with shape="resumed".
-    raise NotImplementedError
+    lines = [
+        f"Session ID: {session_id}",
+        "",
+        "## Prior partial findings",
+    ]
+
+    for step in prior_steps:
+        name = step.get("name", "unknown")
+        payload = str(step.get("payload", ""))[:200]
+        lines.append(f"- {name}: {payload}")
+
+    lines.extend([
+        "",
+        "## Prior summary",
+        summary,
+        "",
+        "## New defects since last partial step",
+    ])
+
+    if new_defects:
+        for defect in new_defects:
+            lines.append(
+                f"- {defect['id']} / {defect['ts']} / "
+                f"{defect['component']} / {defect['severity']} / "
+                f"{defect['description']}"
+            )
+    else:
+        lines.append("- (none)")
+
+    lines.extend([
+        "",
+        "## Latest instruction",
+        latest_message,
+    ])
+
+    return Invocation(shape="resumed", prompt="\n".join(lines))
