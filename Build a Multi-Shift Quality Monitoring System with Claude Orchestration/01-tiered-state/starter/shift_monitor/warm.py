@@ -16,6 +16,20 @@ from typing import Any
 #      without naming a `shift`, so this is the index SQLite can use for it.
 #      Without it the query plan is a full `SCAN defects` and the index test fails.
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS defects (
+    id TEXT PRIMARY KEY,
+    ts TEXT NOT NULL,
+    shift TEXT NOT NULL,
+    component TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    description TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_defects_shift_ts
+ON defects (shift, ts);
+
+CREATE INDEX IF NOT EXISTS idx_defects_ts
+ON defects (ts);
 """
 
 
@@ -31,13 +45,35 @@ class WarmStore:
     def initialize(self) -> None:
         # TODO: Make sure the parent directory exists, open a connection, and
         # run SCHEMA_SQL against it.
-        raise NotImplementedError
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with self._connect() as conn:
+            conn.executescript(SCHEMA_SQL)
 
     def insert_many(self, rows: Iterable[Mapping[str, Any]]) -> None:
         # TODO: Bulk-insert defect rows. Use INSERT OR REPLACE so the same fixture
         # can be loaded twice without errors. Each row is a mapping with keys
         # id, ts, shift, component, severity, description.
-        raise NotImplementedError
+        sql = """
+        INSERT OR REPLACE INTO defects
+        (id, ts, shift, component, severity, description)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """
+
+        values = [
+            (
+                row["id"],
+                row["ts"],
+                row["shift"],
+                row["component"],
+                row["severity"],
+                row["description"],
+            )
+            for row in rows
+        ]
+
+        with self._connect() as conn:
+            conn.executemany(sql, values)
 
     def count(self) -> int:
         with self._connect() as conn:
@@ -73,20 +109,68 @@ class WarmStore:
         # TODO: Run an indexed SELECT against the defects table with `WHERE ts > ?`
         # ORDER BY ts DESC LIMIT ?, parameterised. Do not pull the whole table
         # into Python and filter in a list comprehension.
-        raise NotImplementedError
+        sql = """
+        SELECT id, ts, shift, component, severity, description
+        FROM defects
+        WHERE ts > ?
+        ORDER BY ts DESC
+        LIMIT ?
+        """
+
+        with self._connect() as conn:
+            rows = conn.execute(sql, (since_ts, limit)).fetchall()
+
+        return [dict(row) for row in rows]
 
     def explain_defects_since(self, since_ts: str, limit: int = 50) -> list[tuple[Any, ...]]:
         # TODO: Return the rows that `EXPLAIN QUERY PLAN` produces for the
         # same SELECT as defects_since. Each row is (id, parent, notused, detail);
         # callers will check the index name shows up in the `detail` column.
-        raise NotImplementedError
+        sql = """
+        EXPLAIN QUERY PLAN
+        SELECT id, ts, shift, component, severity, description
+        FROM defects
+        WHERE ts > ?
+        ORDER BY ts DESC
+        LIMIT ?
+        """
+
+        with self._connect() as conn:
+            rows = conn.execute(sql, (since_ts, limit)).fetchall()
+
+        return [tuple(row) for row in rows]
 
     def top_components_for_month(self, year: int, month: int, n: int = 3) -> list[tuple[str, int]]:
         # TODO: Return the top-N components for a given year+month, as
         # (component, count) pairs, ordered by count DESC then component ASC.
         # Use a LIKE filter on the `ts` column to scope by month.
-        raise NotImplementedError
+        month_prefix = f"{year:04d}-{month:02d}%"
+
+        sql = """
+        SELECT component, COUNT(*) AS defect_count
+        FROM defects
+        WHERE ts LIKE ?
+        GROUP BY component
+        ORDER BY defect_count DESC, component ASC
+        LIMIT ?
+        """
+
+        with self._connect() as conn:
+            rows = conn.execute(sql, (month_prefix, n)).fetchall()
+
+        return [(row["component"], row["defect_count"]) for row in rows]
 
     def count_for_month(self, year: int, month: int) -> int:
         # TODO: Return the total defect count for the given year+month.
-        raise NotImplementedError
+        month_prefix = f"{year:04d}-{month:02d}%"
+
+        sql = """
+        SELECT COUNT(*) AS total
+        FROM defects
+        WHERE ts LIKE ?
+        """
+
+        with self._connect() as conn:
+            row = conn.execute(sql, (month_prefix,)).fetchone()
+
+        return int(row["total"])
