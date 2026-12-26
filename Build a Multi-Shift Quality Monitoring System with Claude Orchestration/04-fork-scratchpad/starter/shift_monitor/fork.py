@@ -27,7 +27,16 @@ def fork_for_hypothesis(
     #      `<fork_dir>/hot_state.json`. The base file's bytes must remain
     #      untouched after this call (this is what "shared baseline" means).
     #   3. Return the fork directory path.
-    raise NotImplementedError
+    fork_dir = forks_root / hypothesis_id
+
+    fork_dir.mkdir(parents=True, exist_ok=True)
+
+    shutil.copyfile(
+        base_hot_state_path,
+        fork_dir / "hot_state.json"
+    )
+
+    return fork_dir
 
 
 def merge_findings(scratchpad_paths: Iterable[Path], main_scratchpad: Path) -> None:
@@ -39,4 +48,13 @@ def merge_findings(scratchpad_paths: Iterable[Path], main_scratchpad: Path) -> N
     # durability. Use the same append path the rest of the system uses.
     #
     # Skip fork paths that don't exist (a fork may not have produced any findings).
-    raise NotImplementedError
+    main = Scratchpad(main_scratchpad)
+
+    for path in scratchpad_paths:
+        if not path.exists():
+            continue
+
+        fork_scratchpad = Scratchpad(path)
+
+        for entry in fork_scratchpad.read():
+            main.append(entry)
