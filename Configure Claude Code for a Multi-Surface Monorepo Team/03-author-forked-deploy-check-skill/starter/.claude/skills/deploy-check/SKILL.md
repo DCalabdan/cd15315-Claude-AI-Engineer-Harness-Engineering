@@ -1,20 +1,16 @@
 ---
-# TODO: Write the YAML frontmatter for this skill. It must include:
-#
-#   name: deploy-check
-#   description: (one line naming what the skill does)
-#   context: fork                    ← runs in a forked sub-agent (the key piece)
-#   argument-hint: "..."             ← QUOTE any value containing a colon. Unquoted
-#                                      `argument-hint: <foo: bar>` parses as a NESTED
-#                                      MAPPING and breaks frontmatter loading.
-#   allowed-tools: a READ-ONLY allowlist (Read, Grep, Glob, granular Bash sub-commands
-#                  like Bash(git status:*) and Bash(gh pr view:*) — no Edit, Write,
-#                  NotebookEdit, or unrestricted Bash).
-#
-# A note on schema drift: the current Claude Code IDE LSP (2026-05) may not list
-# `context` or `allowed-tools` in its skill-frontmatter completions. That's the LSP
-# lagging the product spec, not a problem with your file — see Troubleshooting in
-# the exercise instructions.
+name: deploy-check
+description: Run read-only pre-deployment checks for the team's monorepo
+context: fork
+argument-hint: "<branch-or-pr>"
+allowed-tools:
+  - Read
+  - Grep
+  - Glob
+  - Bash(git status:*)
+  - Bash(git diff:*)
+  - Bash(gh pr view:*)
+  - Bash(gh pr checks:*)
 ---
 
 # /deploy-check
@@ -23,68 +19,37 @@ Runs the team's pre-deployment validation checklist against the current working 
 
 ## Why this is a skill (not a CLAUDE.md addition)
 
-<!--
-TODO: Write a 2-3 line decision rubric explaining why /deploy-check is a SKILL
-      rather than always-loaded CLAUDE.md guidance.
+The `/deploy-check` workflow belongs in a skill because it is an on-demand, task-specific operation that runs only before deployment. It uses `context: fork` to perform detailed checks in an isolated context without filling the main conversation with intermediate output.
 
-      The contrast you must convey:
-        - Skill: on-demand, forked, task-specific. You only need it right before a
-          deploy. It produces verbose intermediate output (file enumeration, diff
-          parsing, check execution traces) that has no value once the summary is
-          known.
-        - CLAUDE.md: always-loaded, universal. Conventions that need to be present
-          in every session (e.g. "tests are co-located", "throw ApiError for
-          validation failures") belong here.
-
-      Without this contrast, teammates default to dumping everything into CLAUDE.md
-      and end up with a 600-line monolith that wastes context on every session.
-
-      Rule-of-thumb summary at the end: on-demand / forked / task-specific → skill;
-      always-loaded / universal → CLAUDE.md.
--->
+By contrast, `CLAUDE.md` contains always-loaded, universal project conventions that Claude Code needs during every session. Keeping deployment checks in a separate skill reduces unnecessary context usage.
 
 ## Why `context: fork`
 
-<!--
-TODO: Write the rationale paragraph for `context: fork`. It MUST do two things:
+The `context: fork` setting runs the deploy-check skill in an isolated sub-agent context. This keeps verbose intermediate output, such as file enumeration, Git diffs, and individual check results, out of the main conversation. Only the final structured deployment summary returns to the calling session.
 
-  (a) Explicitly state that the goal is to keep verbose intermediate output OUT OF
-      THE MAIN SESSION / conversation. A deploy check walks the working tree,
-      inspects diffs, and runs several enumeration passes — none of that has any
-      value to the calling session once we know whether to ship. Only the
-      structured summary should return to the main conversation.
-
-  (b) Note that `context: fork` is a Claude Code PRODUCT FEATURE operating at the
-      skill-invocation layer, conceptually analogous to the *Branching Reality*
-      pattern: establish a shared starting point, then branch into isolated
-      explorations whose working output never flows back into the parent.
-      Session-level forking (`fork_session`) applies the same pattern to a whole
-      session. Name the pattern so a reader who knows session forking can map the
-      mental model.
--->
+This follows the Branching Reality pattern: begin from a shared starting point, then perform isolated explorations without bringing their intermediate working output back into the parent context. Claude Code's `context: fork` is a product feature that applies this pattern at the skill-invocation level, while `fork_session` applies a similar concept to an entire session.
 
 ## Checks
 
 Run all three. Each check produces a pass-or-fail verdict; if any fails, the overall summary is **fail**.
 
-<!--
-TODO: Write at least THREE pre-deployment checks. For each check, declare:
+### Check 1: Uncommitted changes
 
-  - Detect: the exact command(s) or signal(s) that determine whether the
-            condition holds.
-  - Pass:   what a passing result looks like.
-  - Fail:   what a failing result looks like, including what to surface in the
-            verdict-summary so the author can act on it.
+- **Detect:** Run `git status --porcelain` to inspect the working tree for modified, staged, or untracked files.
+- **Pass:** The command returns no output, confirming that the working tree is clean.
+- **Fail:** The command returns one or more file entries. Report the affected files and instruct the author to commit, stash, or resolve the changes before deployment.
 
-Suggested checks (you may substitute equivalents if your team's deploy
-shape needs different ones):
+### Check 2: Database migrations
 
-  1. Uncommitted changes — `git status --porcelain` returns empty.
-  2. Migrations up-to-date with code — every new repository import in the diff
-     since the target branch is backed by a migration file in the same branch.
-  3. CI checks green on the open PR — `gh pr view --json statusCheckRollup`
-     reports all required checks as SUCCESS.
--->
+- **Detect:** Run `git diff` against the target branch and inspect changes to database repositories, models, and schema-related files. Verify that any schema changes requiring migrations have corresponding migration files.
+- **Pass:** All database schema changes are accompanied by the required migration files, or no migration-requiring changes are detected.
+- **Fail:** A database schema change requires a migration but no corresponding migration file exists. Report the affected files and the missing migration.
+
+### Check 3: CI checks
+
+- **Detect:** Run `gh pr view --json statusCheckRollup` to inspect the pull request's required CI checks.
+- **Pass:** All required CI checks report `SUCCESS`.
+- **Fail:** Any required check reports `FAILURE`, `ERROR`, or remains incomplete. Report the failing or incomplete checks and instruct the author to resolve them before deployment.
 
 ## Output format
 
@@ -102,15 +67,11 @@ Do not include the raw `git status`, raw diff hunks, or full check logs in the r
 
 ## Personalization
 
-<!--
-TODO: Add a short note explaining that this skill is project-scoped
-      (`.claude/skills/deploy-check/`) so the whole team gets the same checks.
-      Mention that a teammate who wants a stricter personal variant — say, one
-      that additionally fails when the diff exceeds 500 lines without a long
-      enough PR description — can create a parallel skill at
-      `~/.claude/skills/deploy-check-strict/` with a different name. Their
-      variant will not be committed to the repo and will not affect teammates.
--->
+The `/deploy-check` skill is project-scoped because it is stored in `.claude/skills/deploy-check/`. This allows the entire team to use the same pre-deployment checks and maintain consistent deployment standards across the monorepo.
+
+A teammate who prefers stricter personal checks can create a separate skill at `~/.claude/skills/deploy-check-strict/` with a different name. For example, this personal variant could fail when a pull request contains more than 500 changed lines without a sufficiently detailed PR description.
+
+Because the personal skill is stored in the user's home directory rather than the project repository, it is not committed to the team's Git repository and does not affect other teammates.
 
 ## What this skill deliberately does not do
 
