@@ -1,18 +1,14 @@
 ---
-# TODO: Write the YAML frontmatter for this command. It must include:
-#
-#   description:   one line, ≥10 characters, naming what the command does
-#   argument-hint: short description of how to pass a target (PR ref, diff range, or file path)
-#   allowed-tools: a list of READ-ORIENTED tools only — no Edit, Write, NotebookEdit, or
-#                  unrestricted Bash.
-#
-# Granular Bash sub-command allowlisting is the canonical pattern. For example:
-#   - Bash(git diff:*)
-#   - Bash(git log:*)
-#   - Bash(gh pr view:*)
-# This lets you allow READ operations on git without unlocking the full shell. The
-# command should be able to run `git diff`, `git log`, `gh pr view`, `gh pr checks`,
-# etc. — but NOT `git push`, `git commit`, or arbitrary `Bash(...)`.
+description: Review a pull request or diff against team coding standards
+argument-hint: <pr-ref-or-diff-range-or-file-path>
+allowed-tools:
+  - Read
+  - Grep
+  - Glob
+  - Bash(git diff:*)
+  - Bash(git log:*)
+  - Bash(gh pr view:*)
+  - Bash(gh pr checks:*)
 ---
 
 # /review — team PR review
@@ -21,61 +17,56 @@ You are reviewing the diff identified by `$ARGUMENTS` against this repository's 
 
 ## Phase 1 — Interview pattern
 
-<!--
-TODO: Write the interview-pattern subsection. The reviewer agent should ask clarifying
-      questions BEFORE reporting findings whenever the author's intent is ambiguous.
+Before reporting findings, ask clarifying questions whenever the author's intent is ambiguous. Do not assume that a change is incorrect without understanding its purpose.
 
-      Why this matters (and why it's not obvious on first read): without an interview
-      step, the reviewer commits to a confidently-wrong verdict on ambiguous changes —
-      e.g. a refactor that touched no test files. The author then has to argue against
-      a "no test coverage" finding when the behavior was already covered upstream. The
-      interview pattern asks first.
+Interview the author when:
+- Dependency files such as `package.json` or `pyproject.toml` change.
+- Public API response formats or database schemas are modified.
+- Code is refactored without corresponding test changes.
+- A change affects multiple surfaces, such as API handlers, React components, and database modules.
 
-      Name at least three concrete trigger conditions where the reviewer should
-      interview rather than report. Suggested triggers:
-        - dependency changes (package.json or pyproject.toml diffs)
-        - public API response shape changes or DB column changes
-        - refactors with no corresponding test changes
-        - changes that touch multiple surfaces (API + components + DB) at once
--->
+Ask focused questions about the intended behavior, compatibility requirements, and existing test coverage before issuing a review verdict.
 
 ## Phase 2 — Review criteria
 
-<!--
-TODO: Write the explicit must-report vs. skip taxonomy. The point of explicit criteria
-      (vs vague "be thorough" instructions) is that two teammates running this command
-      on the same PR should reach the same verdict.
+### Must report
 
-      Must report: at minimum, name categories for bugs (logic errors, missing await,
-      race conditions, off-by-one), security (raw SQL with user input, missing auth,
-      secrets in code, dangerouslySetInnerHTML), convention violations the path-scoped
-      rules catch, breaking changes, and migration safety.
+Report findings that affect correctness, security, compatibility, or required team conventions:
 
-      Skip: at minimum, name categories the reviewer should NOT block on — minor
-      formatting (Prettier handles it), naming bikeshed when the name is fine, personal
-      stylistic preferences not encoded in rules/standards, and TODOs that already have
-      tracked tickets.
+- **Bugs:** Logic errors, missing `await`, race conditions, off-by-one errors, or incorrect error handling.
+- **Security:** Raw SQL constructed from user input, missing authentication or authorization, exposed secrets, or unsafe HTML rendering.
+- **Convention violations:** Changes that break the applicable `.claude/rules/` or `.claude/standards/` requirements.
+- **Breaking changes:** Incompatible public API responses, removed functionality, or changes that break existing consumers.
+- **Migration safety:** Database schema changes without safe migrations, rollback considerations, or compatibility checks.
 
-      The skip list is what keeps false positives from destroying author trust.
--->
+### Skip
+
+Do not block a review for minor or subjective issues:
+
+- Formatting differences already handled by Prettier or automated linting.
+- Naming preferences when the existing name is clear and follows team conventions.
+- Personal coding-style preferences not documented in project rules or standards.
+- TODO comments that already have tracked tickets.
 
 ## Phase 3 — Bundling: interacting vs. independent findings
 
-<!--
-TODO: Write the bundling guidance. The contrast is hard to internalize without a
-      concrete pair of examples (which you'll write in the Examples section below).
+### Interacting findings
 
-      Interacting findings: those that overlap or affect the same fix. Bundle into
-      ONE detailed message with all context. Example: a missing `await` and a missing
-      transaction wrapper on the same function — the author needs to see them together
-      because the fix changes both lines.
+When multiple issues affect the same function, code path, or corrective action, bundle them into ONE detailed finding.
 
-      Independent findings: separate functions, separate files, no shared fix. Report
-      SEQUENTIALLY as discrete items so each piece of feedback is actionable.
+For example, if an API handler has a missing `await` and an unsafe database transaction, report both together when fixing one requires changing the same code.
 
-      Give a one-line heuristic for telling them apart (e.g. "if fixing A changes the
-      code B references, they are interacting").
--->
+Explain the combined impact and recommend one coordinated fix.
+
+### Independent findings
+
+When issues affect separate functions, files, or unrelated fixes, report them SEQUENTIALLY as separate findings.
+
+For example, an API validation error in `src/api/orders.ts` and an unrelated React rendering issue in `src/components/OrderCard.tsx` should be reported separately.
+
+### Decision rule
+
+If fixing issue A changes the code referenced by issue B, treat them as interacting findings. Otherwise, report them independently.
 
 ## Phase 4 — Output format
 
@@ -91,23 +82,50 @@ Severity is `bug` | `security` | `convention` | `breaking`. End with a one-line 
 
 ## Examples
 
-<!--
-TODO: Write at least TWO concrete input/output examples using the format above.
+### Example 1: Independent findings
 
-Examples are the difference between a command that produces
-consistent output across team members and one that produces wildly varying output.
+**Input:** `/review src/api/orders.ts`
 
-Example 1 — INDEPENDENT findings. Show a diff with two unrelated convention
-violations on the same file (e.g. a handler returning a `{ status: 404 }` shape
-instead of throwing ApiError, AND a raw SQL call that bypasses the repository
-layer). Report each as a separate `[convention]` finding. End with a verdict.
+The diff contains two unrelated issues:
+- An API handler returns `{ status: 404 }` instead of using `ApiError`.
+- A database query uses raw SQL instead of the repository layer.
 
-Example 2 — INTERACTING findings. Show a diff where multiple problems share a
-single fix (e.g. a refundOrder handler that has missing awaits AND no transaction
-wrapper AND wrong ordering between paymentService and DB writes). Bundle them
-into ONE `[bug]` finding that lists the three issues together because the fix
-changes the same three lines. End with a verdict.
--->
+**Output:**
+
+```text
+[convention] src/api/orders.ts:24
+finding: The handler returns a raw 404 response instead of using ApiError.
+fix: Use ApiError for the missing-resource response.
+
+[convention] src/api/orders.ts:48
+finding: The handler bypasses the repository layer with a raw SQL query.
+fix: Move the database query into the repository layer.
+
+verdict: request-changes
+```
+
+These findings are independent because they require separate fixes.
+
+### Example 2: Interacting findings
+
+**Input:** `/review src/api/refunds.ts`
+
+The diff shows a refund handler with:
+- A missing `await` on the payment operation.
+- No database transaction wrapper.
+- Incorrect ordering between payment processing and database updates.
+
+**Output:**
+
+```text
+[bug] src/api/refunds.ts:35
+finding: The refund handler has a missing await, lacks a transaction wrapper, and updates the database in the wrong order.
+fix: Await the payment operation, wrap the related database changes in a transaction, and ensure the operations execute in the correct order.
+
+verdict: request-changes
+```
+
+These findings are interacting because they affect the same workflow and require a coordinated fix.
 
 ## Notes
 
