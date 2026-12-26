@@ -19,28 +19,32 @@ This doc walks four concrete decisions against our codebase: one plan-mode examp
 
 ## 1. Plan-mode example
 
-<!--
-TODO: Write a plan-mode worked example against this codebase. Requirements:
+### Scenario: Extract a shared shopping cart hook
 
-  - Touch AT LEAST THREE real files in src/. A natural candidate is extracting a
-    shared `useCart(userId)` hook into src/hooks/ from three components that
-    currently duplicate the pattern:
-      - src/components/Cart/Cart.tsx
-      - src/components/Checkout/Checkout.tsx
-      - src/components/MiniCart/MiniCart.tsx
-    (All three exist in this repo — confirm before referencing.)
+The team needs to refactor shopping cart functionality currently duplicated across three React components:
 
-  - State the reasoning that uses the plan-mode criteria: large-scale changes,
-    multiple valid approaches, architectural decisions, multi-file modifications.
+- `src/components/Cart/Cart.tsx`
+- `src/components/Checkout/Checkout.tsx`
+- `src/components/MiniCart/MiniCart.tsx`
 
-  - EXPLICITLY cite "prevent costly rework" (or equivalent phrasing) as the value
-    of planning before committing. This is the Knight-Webb principle.
+The proposed change is to extract the shared cart state and behavior into a reusable useCart(userId) hook under src/hooks/.
 
-  - File-path rule: if you mention a file in backticks, it must actually exist
-    in the repo. For hypothetical/future files (e.g. the extraction target that
-    doesn't exist yet), use PROSE form (no backticks) instead. Otherwise the
-    validator will flag a dangling reference.
--->
+### Why use plan mode?
+
+This is a multi-file refactor that affects three components and introduces a shared abstraction. There are multiple valid approaches to managing cart state, including a custom React hook, context-based state management, or a shared service.
+
+Use plan mode to investigate the existing implementations, compare approaches, and agree on the hook's interface before changing code.
+
+Planning first helps prevent costly rework by identifying dependencies, state synchronization concerns, and component-specific behavior before implementation begins.
+
+### Proposed plan
+
+1. Inspect the cart state and behavior in all three components.
+2. Identify shared logic and differences between the components.
+3. Design the useCart(userId) hook interface.
+4. Review the proposed architecture and obtain approval.
+5. Implement the shared hook and update the three components.
+6. Run the relevant tests to verify that existing cart behavior is preserved.
 
 ---
 
