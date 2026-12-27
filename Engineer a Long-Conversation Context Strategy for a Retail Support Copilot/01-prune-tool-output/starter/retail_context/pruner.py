@@ -12,11 +12,11 @@ when it was placed, what it cost, whether it shipped, and the return-window dead
 # sentence per field is enough.
 #
 # Why each kept field is the only one that matters for return/refund reasoning:
-#   - <field>: <why it is decision-load-bearing for return/refund reasoning>
-#   - <field>: <why>
-#   - <field>: <why>
-#   - <field>: <why>
-#   - <field>: <why>
+#   - order_id: Identifies the exact order so the refund is applied to the correct purchase.
+#   - order_date: Establishes when the purchase occurred to assess return eligibility.
+#   - order_total_usd: Provides the purchase amount needed to calculate the potential refund.
+#   - fulfillment_status: Determines whether the order has shipped and which return or cancellation process applies.
+#   - return_eligible_until: Specifies the deadline for determining whether the return is still allowed.
 
 Implementation: deterministic field selection (no LLM call). The pruner has no
 `anthropic` import — enforced by an AST audit.
@@ -30,7 +30,13 @@ from __future__ import annotations
 # The 5 fields: order_id, order_date, order_total_usd, fulfillment_status,
 # return_eligible_until — chosen because they are the *only* fields needed for
 # the agent's return/refund decision.
-KEPT_FIELDS: tuple[str, ...] = ()
+KEPT_FIELDS: tuple[str, ...] = (
+    "order_id",
+    "order_date",
+    "order_total_usd",
+    "fulfillment_status",
+    "return_eligible_until",
+)
 
 
 class PrunerMissingFieldError(KeyError):
@@ -52,4 +58,11 @@ def prune_lookup_order(raw: dict) -> dict:
     #
     # Do NOT add an `anthropic` import here — the pruner is deterministic by
     # design. The AST audit will flag any LLM-driven implementation.
-    raise NotImplementedError("Exercise 1: implement deterministic 5-field pruning")
+    missing = [field for field in KEPT_FIELDS if field not in raw]
+
+    if missing:
+        raise PrunerMissingFieldError(
+            f"Missing required fields: {', '.join(missing)}"
+        )
+
+    return {field: raw[field] for field in KEPT_FIELDS}
