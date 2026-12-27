@@ -28,7 +28,20 @@ from retail_context.transcript import Transcript
 # refund_status; subscription_id, subscription_plan, subscription_cancel_reason,
 # subscription_status; active_payment_method_last4, new_payment_method_last4,
 # payment_update_failure_code, payment_update_status.
-REQUIRED_FIELDS: tuple[str, ...] = ()
+REQUIRED_FIELDS: tuple[str, ...] = (
+    "customer_id",
+    "refund_order_id",
+    "refund_amount_usd",
+    "refund_status",
+    "subscription_id",
+    "subscription_plan",
+    "subscription_cancel_reason",
+    "subscription_status",
+    "active_payment_method_last4",
+    "new_payment_method_last4",
+    "payment_update_failure_code",
+    "payment_update_status",
+)
 
 
 # TODO (Exercise 2): Replace with a dataclass that carries the 12 fields above
@@ -40,8 +53,44 @@ REQUIRED_FIELDS: tuple[str, ...] = ()
 # fixed key order, bold group labels, reviewer-readable.
 @dataclass
 class CaseFacts:
+    customer_id: str
+    refund_order_id: str
+    refund_amount_usd: float
+    refund_status: str
+    subscription_id: str
+    subscription_plan: str
+    subscription_cancel_reason: str
+    subscription_status: str
+    active_payment_method_last4: str
+    new_payment_method_last4: str
+    payment_update_failure_code: str
+    payment_update_status: str
+
     def to_markdown(self) -> str:
-        raise NotImplementedError("Exercise 2: render the 12-field block as Markdown")
+        lines = [
+            "# Case Facts",
+            "",
+            "**Customer**",
+            f"- customer_id: {self.customer_id}",
+            "",
+            "**Refund (resolved)**",
+            f"- refund_order_id: {self.refund_order_id}",
+            f"- refund_amount_usd: {self.refund_amount_usd}",
+            f"- refund_status: {self.refund_status}",
+            "",
+            "**Subscription (resolved)**",
+            f"- subscription_id: {self.subscription_id}",
+            f"- subscription_plan: {self.subscription_plan}",
+            f"- subscription_cancel_reason: {self.subscription_cancel_reason}",
+            f"- subscription_status: {self.subscription_status}",
+            "",
+            "**Payment update (active)**",
+            f"- active_payment_method_last4: {self.active_payment_method_last4}",
+            f"- new_payment_method_last4: {self.new_payment_method_last4}",
+            f"- payment_update_failure_code: {self.payment_update_failure_code}",
+            f"- payment_update_status: {self.payment_update_status}",
+        ]
+        return "\n".join(lines)
 
 
 class CaseFactExtractionError(ValueError):
@@ -59,7 +108,38 @@ class CaseFactExtractionError(ValueError):
 # no markdown, no code fences. The prompt is reviewed for its strict-schema
 # intent; the reviewer reads it to decide whether following it would reliably
 # produce a parseable JSON with every required field.
-_SYSTEM_PROMPT = ""
+_SYSTEM_PROMPT = """
+You are a retail customer-support case-facts extractor.
+
+Read the complete customer-support transcript and extract exactly
+one JSON object containing these 12 required keys:
+
+customer_id
+refund_order_id
+refund_amount_usd
+refund_status
+subscription_id
+subscription_plan
+subscription_cancel_reason
+subscription_status
+active_payment_method_last4
+new_payment_method_last4
+payment_update_failure_code
+payment_update_status
+
+Rules:
+1. Include all 12 keys exactly as written.
+2. Do not add extra keys.
+3. Extract only facts explicitly supported by the transcript.
+4. Never invent, assume, or guess missing information.
+5. Use null when a value cannot be found.
+6. refund_amount_usd must be a JSON number, not a string.
+7. All other non-null values must be strings.
+8. Preserve status tokens exactly as written, including snake_case.
+9. Preserve payment card last-four digits as zero-padded strings.
+10. Return exactly one valid JSON object.
+11. Do not include explanations, Markdown, or code fences.
+"""
 
 
 def _parse_json(raw: str) -> dict[str, Any]:
@@ -97,7 +177,52 @@ def extract(
     #
     # 6. Construct and return a CaseFacts. Cast types explicitly:
     #    str(...) for ID/status fields, float(...) for refund_amount_usd.
-    raise NotImplementedError("Exercise 2: implement case-facts extraction")
+    user = f"Transcript:\n\n{transcript.full_text}"
+    text, input_tokens, output_tokens = complete_with_system(
+        _SYSTEM_PROMPT,
+        user,
+        model=model,
+        max_tokens=2048,
+    )
+
+    raw = _parse_json(text)
+
+    if log_path is not None:
+        log_data = {
+            "model": model,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "raw": raw,
+        }
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            json.dumps(log_data, indent=2),
+            encoding="utf-8",
+        )
+
+        missing = [
+        field
+        for field in REQUIRED_FIELDS
+        if field not in raw or raw[field] is None or raw[field] == ""
+    ]
+
+    if missing:
+        raise CaseFactExtractionError(missing=missing, raw=raw)
+
+        return CaseFacts(
+        customer_id=str(raw["customer_id"]),
+        refund_order_id=str(raw["refund_order_id"]),
+        refund_amount_usd=float(raw["refund_amount_usd"]),
+        refund_status=str(raw["refund_status"]),
+        subscription_id=str(raw["subscription_id"]),
+        subscription_plan=str(raw["subscription_plan"]),
+        subscription_cancel_reason=str(raw["subscription_cancel_reason"]),
+        subscription_status=str(raw["subscription_status"]),
+        active_payment_method_last4=str(raw["active_payment_method_last4"]),
+        new_payment_method_last4=str(raw["new_payment_method_last4"]),
+        payment_update_failure_code=str(raw["payment_update_failure_code"]),
+        payment_update_status=str(raw["payment_update_status"]),
+    )
 
 
 def to_dict(facts: CaseFacts) -> dict[str, Any]:
