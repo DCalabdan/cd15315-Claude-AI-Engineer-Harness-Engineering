@@ -2,10 +2,10 @@
 
 **Course:** Claude Certified Architect — Foundations / Course 1, Harness Engineering
 **Module:** 2 — Context Engineering Foundations
-**Status:** Starter scaffold — implement the TODO-marked sections (reference solution in `../solution/`)
+**Status:** Implementation completed for Exercises 1–4. Automated verification: 28 passed, 2 skipped, 0 failed. Live Claude API evaluation and generated token-budget artifacts remain pending.
 **Build:** Python 3.10+, `anthropic` SDK, runs in Docker with `$ANTHROPIC_API_KEY`
 
-This is the starter scaffold — you fill in the TODO-marked sections; the reference solution lives in `../solution/`. The system designs a context-management strategy for a 48-turn retail customer-support conversation that spans three issues — a refund inquiry (resolved), a subscription cancellation (resolved), and a payment-method update (active). The raw transcript is ~35,000 tokens; the assembled context is **the project's measurable output**, recorded in `runs/<run_id>/context.md` alongside `budget.json` (token accounting) and `eval.jsonl` (evaluation results against the compressed context).
+This project implements an application-side context-management strategy for a 48-turn retail customer-support conversation.
 
 The defining architectural choice is **application-side context engineering**: the harness owns the assembly, compression, and pruning decisions, not the model. This is the pattern to apply for context engineering ("trim verbose tool outputs … *before they accumulate in context*"). The cookbook labs demonstrate the *server-side* counterpart (`clear_tool_uses_20250919`, `compact_20260112`) — see "What I'd do next" below for the contrast.
 
@@ -13,34 +13,100 @@ The defining architectural choice is **application-side context engineering**: t
 
 ## Context-window anatomy
 
-<!-- TODO (Exercise 4): Replace this section with the five-layer context-window
-     anatomy diagram (system prompt → CLAUDE.md → memory → conversation history
-     → current turn) AND a one-paragraph note locating *this project's* work on
-     one specific layer. The diagram can be ASCII or Mermaid — the point is
-     that a reviewer can read a labeled box and find the corresponding section
-     of `runs/<id>/context.md`. -->
+### Five-Layer Context-Window Anatomy
+
+```text
++-------------------------------------------+
+| Layer 1: System Prompt                    |
+| Defines the assistant's role and rules    |
++-------------------------------------------+
+| Layer 2: CLAUDE.md                        |
+| Project instructions and conventions      |
++-------------------------------------------+
+| Layer 3: Memory                           |
+| Persistent facts and retained knowledge   |
++-------------------------------------------+
+| Layer 4: Conversation History             |
+| Engineered context:                       |
+| - Case Facts (top)                        |
+| - Resolved summaries (middle)             |
+| - Active conversation (bottom)            |
++-------------------------------------------+
+| Layer 5: Current Turn                     |
+| Latest user request                       |
++-------------------------------------------+
+```
+
+### Where This Project Fits
+
+This project operates within Layer 4: Conversation History.
+It transforms a 48-turn retail support conversation into
+an engineered context containing persistent case facts,
+compressed summaries of resolved issues, and the active
+conversation preserved verbatim.
+
+The generated `runs/<run_id>/context.md` file contains
+these sections in their required order. This approach
+reduces unnecessary conversation history while retaining
+important customer information and the current issue.
 
 ## Why this layout?
 
-<!-- TODO (Exercise 4): Replace this section with 3-5 sentences naming WHY
-     case facts sit at the top, resolved summaries sit in the middle, and the
-     active segment sits verbatim at the bottom. Cite at minimum:
-       (a) the "lost in the middle" attention effect,
-       (b) the resolved-vs-active fidelity tradeoff, and
-       (c) the pass-complete-history baseline this project deliberately deviates
-           from (only for resolved threads, where coherence is no longer load-
-           bearing). The "scratchpad" synonym for the case-facts block is worth
-           naming. -->
+The context strategy places persistent case facts, also called
+the scratchpad, at the top so important customer information
+remains easy to locate. This reduces the risk of the
+"lost in the middle" attention effect, where information
+buried in a long conversation may receive less attention.
+
+Resolved refund and subscription conversations are compressed
+into concise summaries because their full histories are no
+longer necessary for the current customer-support decision.
+
+The active payment-method update conversation remains verbatim
+at the bottom to preserve exact customer requests, error codes,
+and recent interactions without losing important details.
+
+Unlike the pass-complete-history baseline, this approach
+selectively compresses resolved conversations while preserving
+the active conversation and essential case facts, improving
+context efficiency without sacrificing current-issue fidelity.
 
 ## Before / after token budget
 
-<!-- TODO (Exercise 4): Replace this section with a one-line statement of the
-     token-counting methodology actually used (sourced from `tokens.methodology()`
-     and recorded in `budget.json`), followed by a Markdown table populated from
-     `runs/<id>/budget.json` showing per-section + assembled total + baseline +
-     reduction-percentage. The table is *sourced from* `budget.json`, not
-     narrated — anyone re-running the pipeline should regenerate the same table
-     (modulo a few percent of drift if the Anthropic endpoint is used). -->
+### Token-counting methodology
+
+The project supports Anthropic's token-counting API when
+an API key is available and a character-based heuristic
+when the API is unavailable.
+
+Live token measurements have not yet been generated because
+the Anthropic API account has no available credits.
+
+### Before and After Token Budget
+
+| Metric | Token Count |
+|---|---|
+| Original conversation (baseline) | Pending |
+| Case Facts | Pending |
+| Resolved refund summary | Pending |
+| Resolved subscription summary | Pending |
+| Active conversation | Pending |
+| Total assembled context | Pending |
+| Token reduction percentage | Pending |
+
+**Verification status:**
+
+- 28 automated tests passed.
+- 2 tests were skipped.
+- No automated tests failed.
+- Live Claude API evaluation remains pending.
+- Actual token counts must be populated from
+  `runs/<run_id>/budget.json` after a successful pipeline run.
+
+The table intentionally contains no estimated or invented
+token measurements. Once API credits are available,
+the project can generate the required artifacts and
+replace the pending values with actual results.
 
 ## Eval results
 
