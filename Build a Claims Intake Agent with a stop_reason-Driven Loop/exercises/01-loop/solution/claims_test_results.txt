@@ -1,0 +1,10 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: /workspaces/cd15315-Claude-AI-Engineer-Harness-Engineering/Build a Claims Intake Agent with a stop_reason-Driven Loop/exercises/01-loop/solution
+configfile: pyproject.toml
+plugins: platformdirs-4.14.0, anyio-4.15.1
+collected 5 items
+
+tests/test_loop.py .....                                                 [100%]
+
+============================== 5 passed in 0.03s ===============================

@@ -1,0 +1,11 @@
+{
+  "run_type": "offline_simulation",
+  "model": "fake-model",
+  "turn_count": 2,
+  "total_input_tokens": 50,
+  "total_output_tokens": 15,
+  "final_content": [
+    "Claims intake simulation completed."
+  ],
+  "trace_file": "run_artifacts/offline_claims_trace.jsonl"
+}
